@@ -1,0 +1,5 @@
+Vendored Lightwell OSV advisories merged into every scan (with the live feed).
+
+Why: the public demo index sometimes drops or renames advisories (for example
+json-path 2.7.0 → only 2.8.0 remains). Without these files, remediation PRs lose
+CVE rows and RPE priorities on the next weekly overwrite.

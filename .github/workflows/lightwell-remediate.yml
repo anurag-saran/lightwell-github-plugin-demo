@@ -30,6 +30,7 @@ on:
       - "lightwell-github/catalog.json"
       - "lightwell-github/scan_poms.py"
       - "lightwell-github/osv_cves.py"
+      - "lightwell-github/osv/**"
       - "lightwell-github/write_badge.py"
       - "lightwell-github/write_dashboard.py"
       - "lightwell-github/remediation_priority.py"
@@ -126,9 +127,11 @@ jobs:
           if [ -f "$RPE_FILE" ]; then
             RPE_ARGS+=(--rpe-config "$RPE_FILE")
           fi
+          # Vendored OSV advisories stay stable when the public demo feed drops a build.
           python3 "$PLUGIN/scan_poms.py" \
             --root . \
             --catalog "$PLUGIN/catalog.json" \
+            --osv-dir "$PLUGIN/osv" \
             --out-dir /tmp/lightwell-out \
             "${RPE_ARGS[@]}"
           MATCH_COUNT=$(python3 -c "import json; print(len(json.load(open('/tmp/lightwell-out/matches.json'))['matches']))")
@@ -204,6 +207,27 @@ jobs:
           )
 
           cp /tmp/lightwell-out/pr-body.md /tmp/pr-body.md
+
+          # Refuse to overwrite target PRs with the long report or a body that lost RPE/CVEs.
+          TARGET_NAME="${TARGET_REPO##*/}"
+          RPE_FILE="../_lightwell/targets/${TARGET_NAME}.lightwell-rpe.json"
+          if grep -qE '^(# Lightwell remediations available|## Proposed pom diff|## Summary)$' /tmp/pr-body.md; then
+            echo "::error::pr-body.md looks like report.md / an old Summary wrapper; refusing to overwrite $TARGET_REPO PR"
+            exit 1
+          fi
+          if [ -f "$RPE_FILE" ] && ! grep -q 'Remediation Priority Engine' /tmp/pr-body.md; then
+            echo "::error::RPE config present for $TARGET_NAME but pr-body.md has no RPE section; refusing to overwrite PR"
+            exit 1
+          fi
+          CVE_ROWS=$(python3 - <<'PY'
+          import json
+          matches = json.load(open("/tmp/lightwell-out/matches.json"))["matches"]
+          print(sum(1 for m in matches if m.get("cves")))
+          PY
+          )
+          if [ "$CVE_ROWS" = "0" ]; then
+            echo "::warning::No CVE rows attached for $TARGET_REPO — check OSV join / lightwell-github/osv/"
+          fi
 
           git fetch origin main
           # Refresh remote tip so --force-with-lease has current lease info
@@ -300,6 +324,7 @@ jobs:
             python3 "$PLUGIN/scan_poms.py" \
               --root "$GITHUB_WORKSPACE/$dir" \
               --catalog "$PLUGIN/catalog.json" \
+              --osv-dir "$PLUGIN/osv" \
               --out-dir "$out" \
               "${rpe_args[@]}"
             ARGS+=(--app "$repo=$out/matches.json")
