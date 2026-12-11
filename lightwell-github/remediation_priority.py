@@ -1025,6 +1025,19 @@ def _outcome_label(outcome: str, declared: bool) -> str:
     return _shield(label, color)
 
 
+def _decision_key() -> list[str]:
+    """Compact index of the four SSVC priority outcomes."""
+    lines = [
+        "### Decision key",
+        "",
+        "| Decision | Meaning |",
+        "|----------|---------|",
+    ]
+    for outcome, meaning in _OUTCOME_MEANING:
+        lines.append(f"| {_shield(outcome, _OUTCOME_COLOR[outcome])} | {meaning} |")
+    return lines
+
+
 def _outcome_index() -> list[str]:
     lines = [
         "Outcome key for **Priority**:",
@@ -1222,6 +1235,7 @@ def render_pr_section(matches: list[dict[str, Any]]) -> str:
         lines.append(
             f"| {match.get('artifactId')} | {update} | {cve_cell or '—'} | {priority} |"
         )
+    lines.extend(["", *_decision_key()])
     if _is_demo(matches):
         lines.extend(
             [
