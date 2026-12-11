@@ -58,13 +58,45 @@ def _badge(priority: str | None) -> str:
     return remediation_priority._shield(priority, remediation_priority.priority_color(priority))
 
 
+def _cve_priority(cve: dict) -> str | None:
+    return remediation_priority._shown_cve_priority(cve.get("risk") or {})
+
+
+def _cve_label(cve: dict) -> str:
+    """Red Hat CVE page link, plus that CVE's own priority."""
+    label = osv_cves.format_cve_inline(cve)
+    priority = _cve_priority(cve)
+    if not priority:
+        return label
+    return f"{label} {_badge(priority)}"
+
+
+def _cves_in(matches: list[dict]) -> list[dict]:
+    """CVEs for an application, most urgent first, each id once."""
+    found: list[dict] = []
+    seen: set[str] = set()
+    for match in _ordered_matches(matches):
+        for cve in match.get("cves") or []:
+            cve_id = cve.get("id")
+            if not cve_id or cve_id in seen:
+                continue
+            seen.add(cve_id)
+            found.append(cve)
+    found.sort(key=lambda cve: _rank(_cve_priority(cve)))
+    return found
+
+
 def _cve_cell(match: dict) -> str:
-    parts = [
-        osv_cves.format_cve_inline(cve)
-        for cve in (match.get("cves") or [])
-        if cve.get("id")
-    ]
-    return "<br>".join(parts) if parts else "—"
+    ordered = sorted(
+        (cve for cve in (match.get("cves") or []) if cve.get("id")),
+        key=lambda cve: _rank(_cve_priority(cve)),
+    )
+    return "<br>".join(_cve_label(cve) for cve in ordered) if ordered else "—"
+
+
+def _app_cve_cell(matches: list[dict]) -> str:
+    cves = _cves_in(matches)
+    return "<br>".join(_cve_label(cve) for cve in cves) if cves else "—"
 
 
 def _cve_count(matches: list[dict]) -> int:
@@ -143,15 +175,6 @@ def render_dashboard(apps: list[tuple[str, list[dict]]]) -> str:
         "",
         _lead(ordered),
         "",
-        "## Decision key",
-        "",
-        "| Decision | When |",
-        "|----------|------|",
-        f"| {_badge('Immediate')} | Act now |",
-        f"| {_badge('Out-of-Cycle')} | Security patch, ahead of the feature release |",
-        f"| {_badge('Scheduled')} | Next planned release |",
-        f"| {_badge('Defer')} | Track. No patch this cycle |",
-        "",
         "| # | Application | Decision | CVEs |",
         "|---|-------------|----------|------|",
     ]
@@ -160,11 +183,24 @@ def render_dashboard(apps: list[tuple[str, list[dict]]]) -> str:
         link = f"[{name}](https://github.com/{repo})"
         priority = remediation_priority.application_priority(matches)
         lines.append(
-            f"| {number} | {link} | {_badge(priority)} | {_count_label(_cve_count(matches))} |"
+            f"| {number} | {link} | {_badge(priority)} | {_app_cve_cell(matches)} |"
         )
     lines.append("")
     for number, (repo, matches) in enumerate(ordered, start=1):
         lines.extend(_app_section(number, repo, matches))
+    lines.extend(
+        [
+            "## Decision key",
+            "",
+            "| Decision | When |",
+            "|----------|------|",
+            f"| {_badge('Immediate')} | Act now |",
+            f"| {_badge('Out-of-Cycle')} | Security patch, ahead of the feature release |",
+            f"| {_badge('Scheduled')} | Next planned release |",
+            f"| {_badge('Defer')} | Track. No patch this cycle |",
+            "",
+        ]
+    )
     return "\n".join(lines).rstrip() + "\n"
 
 

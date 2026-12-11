@@ -91,10 +91,19 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("## 1. [payments-service]", page)
         self.assertIn("## 2. [fraud-service]", page)
         self.assertIn("## Decision key", page)
+        self.assertGreater(page.index("## Decision key"), page.index("## 2. [fraud-service]"))
         self.assertIn("Security patch, ahead of the feature release", page)
         self.assertNotIn("means act now", page)
-        self.assertIn("| 2 CVEs |", page)
-        self.assertIn("| 1 CVE |", page)
+        self.assertIn(
+            "[`CVE-2022-45688`](https://access.redhat.com/security/cve/CVE-2022-45688) "
+            "(7.5 HIGH) ![Out-of-Cycle]",
+            page,
+        )
+        self.assertIn(
+            "[`CVE-2022-40152`](https://access.redhat.com/security/cve/CVE-2022-40152) "
+            "![Scheduled]",
+            page,
+        )
         self.assertIn("<details>", page)
         self.assertIn("<summary>2 CVEs · libraries</summary>", page)
         self.assertIn("needs a patch before the next feature release", page)
@@ -127,7 +136,11 @@ class DashboardTests(unittest.TestCase):
             ]
         )
         self.assertIn("| json | 20220320 → 20220320.0.0.rhlw-00003 |", page)
-        self.assertIn("| — | 1 CVE |", page)
+        self.assertIn(
+            "[`CVE-2022-45688`](https://access.redhat.com/security/cve/CVE-2022-45688)",
+            page,
+        )
+        self.assertIn("| — | [`CVE-2022-45688`]", page)
 
     def test_app_with_no_cves(self) -> None:
         page = write_dashboard.render_dashboard(
