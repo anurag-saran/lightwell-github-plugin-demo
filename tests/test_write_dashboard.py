@@ -127,7 +127,15 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("<summary>2 CVEs · libraries</summary>", page)
         self.assertIn("needs a patch before the next feature release", page)
         self.assertIn("can wait for the next release", page)
-        self.assertIn("| Exploitation | Automatable | System Exposure | Human Impact |", page)
+        self.assertIn(
+            "| # | Application | Decision | CVEs | Exploitation | Automatable | "
+            "System Exposure | Human Impact |",
+            page,
+        )
+        self.assertLess(
+            page.index("| # | Application | Decision | CVEs | Exploitation |"),
+            page.index("<details>"),
+        )
         self.assertIn("Public PoC | Yes | Open* | High*", page)
         self.assertIn("| json | 20220320 → 20220320.0.0.rhlw-00003 |", page)
         self.assertIn("| woodstox-core | 6.0.3 → 6.0.3.rhlw-00001 |", page)

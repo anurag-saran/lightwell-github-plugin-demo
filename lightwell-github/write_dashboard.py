@@ -121,9 +121,8 @@ def _impact_answer(risk: dict) -> str:
     return remediation_priority._impact_label(point, bool(risk.get("demo_setting")))
 
 
-def _answer_cells(match: dict) -> str:
+def _answer_cells_for(cves: list[dict]) -> str:
     """Exploitation, Automatable, System Exposure, and Human Impact, one line per CVE."""
-    cves = _cves_ordered(match)
     if not cves:
         return "— | — | — | —"
     columns: list[list[str]] = [[], [], [], []]
@@ -136,9 +135,17 @@ def _answer_cells(match: dict) -> str:
     return " | ".join("<br>".join(column) for column in columns)
 
 
+def _answer_cells(match: dict) -> str:
+    return _answer_cells_for(_cves_ordered(match))
+
+
 def _app_cve_cell(matches: list[dict]) -> str:
     cves = _cves_in(matches)
     return "<br>".join(_cve_label(cve) for cve in cves) if cves else "—"
+
+
+def _app_answer_cells(matches: list[dict]) -> str:
+    return _answer_cells_for(_cves_in(matches))
 
 
 def _cve_count(matches: list[dict]) -> int:
@@ -219,15 +226,18 @@ def render_dashboard(apps: list[tuple[str, list[dict]]]) -> str:
         "",
         _lead(ordered),
         "",
-        "| # | Application | Decision | CVEs |",
-        "|---|-------------|----------|------|",
+        "| # | Application | Decision | CVEs | Exploitation | Automatable | "
+        "System Exposure | Human Impact |",
+        "|---|-------------|----------|------|--------------|-------------|"
+        "-----------------|--------------|",
     ]
     for number, (repo, matches) in enumerate(ordered, start=1):
         name = repo.split("/")[-1]
         link = f"[{name}](https://github.com/{repo})"
         priority = remediation_priority.application_priority(matches)
         lines.append(
-            f"| {number} | {link} | {_badge(priority)} | {_app_cve_cell(matches)} |"
+            f"| {number} | {link} | {_badge(priority)} | {_app_cve_cell(matches)} | "
+            f"{_app_answer_cells(matches)} |"
         )
     lines.append("")
     for number, (repo, matches) in enumerate(ordered, start=1):
