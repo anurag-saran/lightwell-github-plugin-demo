@@ -106,7 +106,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("Out--of--Cycle-c2410c", page)
         self.assertIn("Scheduled-a16207", page)
         self.assertIn('<h1 align="center">CVE Remediation Dashboard</h1>', page)
-        self.assertIn("| 1 |", page)
+        self.assertIn('rowspan="2"', page)
         self.assertIn("## 1. [payments-service]", page)
         self.assertIn("## 2. [fraud-service]", page)
         self.assertIn("## Decision key", page)
@@ -115,28 +115,23 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("means act now", page)
         self.assertIn(
             "[`CVE-2022-45688`](https://access.redhat.com/security/cve/CVE-2022-45688) "
-            "(7.5 HIGH) ![Out-of-Cycle]",
+            "(7.5 HIGH) | Public PoC | Yes | Open* | High*",
             page,
         )
         self.assertIn(
-            "[`CVE-2022-40152`](https://access.redhat.com/security/cve/CVE-2022-40152) "
-            "![Scheduled]",
+            "[`CVE-2022-40152`](https://access.redhat.com/security/cve/CVE-2022-40152)",
             page,
         )
+        self.assertIn("<code>CVE-2022-45688</code>", page)
         self.assertIn("<details>", page)
         self.assertIn("<summary>2 CVEs · libraries</summary>", page)
         self.assertIn("needs a patch before the next feature release", page)
         self.assertIn("can wait for the next release", page)
-        self.assertIn(
-            "| # | Application | Decision | CVEs | Exploitation | Automatable | "
-            "System Exposure | Human Impact |",
-            page,
-        )
-        self.assertLess(
-            page.index("| # | Application | Decision | CVEs | Exploitation |"),
-            page.index("<details>"),
-        )
-        self.assertIn("Public PoC | Yes | Open* | High*", page)
+        self.assertIn("<th>Exploitation</th>", page)
+        self.assertLess(page.index("<th>Exploitation</th>"), page.index("<details>"))
+        self.assertIn("Public PoC", page)
+        self.assertIn("Open*", page)
+        self.assertIn("High*", page)
         self.assertIn("| json | 20220320 → 20220320.0.0.rhlw-00003 |", page)
         self.assertIn("| woodstox-core | 6.0.3 → 6.0.3.rhlw-00001 |", page)
         self.assertIn("| logback-classic | 1.2.11 → 1.2.11.rhlw-00001 |", page)
@@ -169,7 +164,11 @@ class DashboardTests(unittest.TestCase):
             "[`CVE-2022-45688`](https://access.redhat.com/security/cve/CVE-2022-45688)",
             page,
         )
-        self.assertIn("| — | [`CVE-2022-45688`]", page)
+        self.assertIn(
+            "[`CVE-2022-45688`](https://access.redhat.com/security/cve/CVE-2022-45688) | "
+            "— | — | — | — | — |",
+            page,
+        )
 
     def test_app_with_no_cves(self) -> None:
         page = write_dashboard.render_dashboard(

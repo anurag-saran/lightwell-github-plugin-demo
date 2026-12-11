@@ -62,15 +62,6 @@ def _cve_priority(cve: dict) -> str | None:
     return remediation_priority._shown_cve_priority(cve.get("risk") or {})
 
 
-def _cve_label(cve: dict) -> str:
-    """Red Hat CVE page link, plus that CVE's own priority."""
-    label = osv_cves.format_cve_inline(cve)
-    priority = _cve_priority(cve)
-    if not priority:
-        return label
-    return f"{label} {_badge(priority)}"
-
-
 def _cves_in(matches: list[dict]) -> list[dict]:
     """CVEs for an application, most urgent first, each id once."""
     found: list[dict] = []
@@ -93,9 +84,28 @@ def _cves_ordered(match: dict) -> list[dict]:
     )
 
 
-def _cve_cell(match: dict) -> str:
-    ordered = _cves_ordered(match)
-    return "<br>".join(_cve_label(cve) for cve in ordered) if ordered else "—"
+def _esc(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _badge_img(priority: str | None) -> str:
+    if not priority:
+        return "—"
+    encoded = priority.replace("-", "--").replace(" ", "_")
+    color = remediation_priority.priority_color(priority)
+    url = f"https://img.shields.io/badge/{encoded}-{color}?style=flat-square"
+    return f'<img alt="{_esc(priority)}" src="{url}">'
+
+
+def _cve_html(cve: dict) -> str:
+    cve_id = str(cve["id"])
+    url = f"https://access.redhat.com/security/cve/{cve_id}"
+    label = f'<a href="{url}"><code>{_esc(cve_id)}</code></a>'
+    if cve.get("cvss") is None:
+        return label
+    severity = str(cve.get("severity") or "").strip()
+    shown = f"{cve['cvss']} {severity}".strip()
+    return f"{label} ({_esc(shown)})"
 
 
 def _answer(point: dict | None) -> str:
@@ -121,31 +131,86 @@ def _impact_answer(risk: dict) -> str:
     return remediation_priority._impact_label(point, bool(risk.get("demo_setting")))
 
 
-def _answer_cells_for(cves: list[dict]) -> str:
-    """Exploitation, Automatable, System Exposure, and Human Impact, one line per CVE."""
+def _library_rows(match: dict) -> list[str]:
+    """One row per CVE, so each answer lines up with that CVE."""
+    update = f"{match.get('fromVersion')} → {match.get('toVersion')}"
+    name = match.get("artifactId")
+    cves = _cves_ordered(match)
     if not cves:
-        return "— | — | — | —"
-    columns: list[list[str]] = [[], [], [], []]
+        return [f"| {name} | {update} | — | — | — | — | — | — |"]
+    rows = []
     for cve in cves:
         risk = cve.get("risk") or {}
-        columns[0].append(_answer(risk.get("exploitation")))
-        columns[1].append(_answer(risk.get("automatable")))
-        columns[2].append(_exposure_answer(risk))
-        columns[3].append(_impact_answer(risk))
-    return " | ".join("<br>".join(column) for column in columns)
+        rows.append(
+            f"| {name} | {update} | {osv_cves.format_cve_inline(cve)} | "
+            f"{_answer(risk.get('exploitation'))} | {_answer(risk.get('automatable'))} | "
+            f"{_exposure_answer(risk)} | {_impact_answer(risk)} | "
+            f"{_badge(_cve_priority(cve))} |"
+        )
+    return rows
 
 
-def _answer_cells(match: dict) -> str:
-    return _answer_cells_for(_cves_ordered(match))
-
-
-def _app_cve_cell(matches: list[dict]) -> str:
-    cves = _cves_in(matches)
-    return "<br>".join(_cve_label(cve) for cve in cves) if cves else "—"
-
-
-def _app_answer_cells(matches: list[dict]) -> str:
-    return _answer_cells_for(_cves_in(matches))
+def _summary_table(apps: list[tuple[str, list[dict]]]) -> list[str]:
+    """One HTML row per CVE. The application cells span that app's CVEs."""
+    headers = [
+        "#",
+        "Application",
+        "Decision",
+        "CVE",
+        "Priority",
+        "Exploitation",
+        "Automatable",
+        "System Exposure",
+        "Human Impact",
+    ]
+    lines = ["<table>", "<thead>", "<tr>", *[f"<th>{header}</th>" for header in headers]]
+    lines.extend(["</tr>", "</thead>", "<tbody>"])
+    for number, (repo, matches) in enumerate(apps, start=1):
+        cves = _cves_in(matches)
+        span = max(len(cves), 1)
+        name = repo.split("/")[-1]
+        app = f'<a href="https://github.com/{repo}">{_esc(name)}</a>'
+        decision = _badge_img(remediation_priority.application_priority(matches))
+        answers = []
+        for cve in cves:
+            risk = cve.get("risk") or {}
+            answers.append(
+                (
+                    _answer(risk.get("exploitation")),
+                    _answer(risk.get("automatable")),
+                    _exposure_answer(risk),
+                    _impact_answer(risk),
+                )
+            )
+        exposure_same = len({row[2] for row in answers}) == 1 if answers else False
+        impact_same = len({row[3] for row in answers}) == 1 if answers else False
+        body = cves or [None]
+        for index, cve in enumerate(body):
+            cells = []
+            if index == 0:
+                cells.append(f'<td rowspan="{span}" valign="top">{number}</td>')
+                cells.append(f'<td rowspan="{span}" valign="top">{app}</td>')
+                cells.append(f'<td rowspan="{span}" valign="top">{decision}</td>')
+            if cve is None:
+                cells.extend(["<td>—</td>", "<td>—</td>", "<td>—</td>", "<td>—</td>"])
+                cells.extend(["<td>—</td>", "<td>—</td>"])
+            else:
+                expl, auto, exposure, impact = answers[index]
+                cells.append(f"<td>{_cve_html(cve)}</td>")
+                cells.append(f"<td>{_badge_img(_cve_priority(cve))}</td>")
+                cells.append(f"<td>{_esc(expl)}</td>")
+                cells.append(f"<td>{_esc(auto)}</td>")
+                if index == 0 and exposure_same:
+                    cells.append(f'<td rowspan="{span}" valign="top">{_esc(exposure)}</td>')
+                elif not exposure_same:
+                    cells.append(f"<td>{_esc(exposure)}</td>")
+                if index == 0 and impact_same:
+                    cells.append(f'<td rowspan="{span}" valign="top">{_esc(impact)}</td>')
+                elif not impact_same:
+                    cells.append(f"<td>{_esc(impact)}</td>")
+            lines.append("<tr>" + "".join(cells) + "</tr>")
+    lines.extend(["</tbody>", "</table>"])
+    return lines
 
 
 def _cve_count(matches: list[dict]) -> int:
@@ -197,17 +262,13 @@ def _app_section(number: int, repo: str, matches: list[dict]) -> list[str]:
         "<details>",
         f"<summary>{_count_label(_cve_count(matches))} · libraries</summary>",
         "",
-        "| Library | Now → Lightwell | CVEs | Exploitation | Automatable | "
+        "| Library | Now → Lightwell | CVE | Exploitation | Automatable | "
         "System Exposure | Human Impact | Decision |",
-        "|---------|-----------------|------|--------------|-------------|"
+        "|---------|-----------------|-----|--------------|-------------|"
         "-----------------|--------------|----------|",
     ]
     for match in shown:
-        update = f"{match.get('fromVersion')} → {match.get('toVersion')}"
-        lines.append(
-            f"| {match.get('artifactId')} | {update} | {_cve_cell(match)} | "
-            f"{_answer_cells(match)} | {_badge(remediation_priority.match_priority(match))} |"
-        )
+        lines.extend(_library_rows(match))
     if with_cves and without:
         extras = ", ".join(
             f"{match.get('artifactId')} {match.get('fromVersion')} → {match.get('toVersion')}"
@@ -226,20 +287,9 @@ def render_dashboard(apps: list[tuple[str, list[dict]]]) -> str:
         "",
         _lead(ordered),
         "",
-        "| # | Application | Decision | CVEs | Exploitation | Automatable | "
-        "System Exposure | Human Impact |",
-        "|---|-------------|----------|------|--------------|-------------|"
-        "-----------------|--------------|",
+        *_summary_table(ordered),
+        "",
     ]
-    for number, (repo, matches) in enumerate(ordered, start=1):
-        name = repo.split("/")[-1]
-        link = f"[{name}](https://github.com/{repo})"
-        priority = remediation_priority.application_priority(matches)
-        lines.append(
-            f"| {number} | {link} | {_badge(priority)} | {_app_cve_cell(matches)} | "
-            f"{_app_answer_cells(matches)} |"
-        )
-    lines.append("")
     for number, (repo, matches) in enumerate(ordered, start=1):
         lines.extend(_app_section(number, repo, matches))
     lines.extend(
