@@ -86,12 +86,54 @@ def _cves_in(matches: list[dict]) -> list[dict]:
     return found
 
 
-def _cve_cell(match: dict) -> str:
-    ordered = sorted(
+def _cves_ordered(match: dict) -> list[dict]:
+    return sorted(
         (cve for cve in (match.get("cves") or []) if cve.get("id")),
         key=lambda cve: _rank(_cve_priority(cve)),
     )
+
+
+def _cve_cell(match: dict) -> str:
+    ordered = _cves_ordered(match)
     return "<br>".join(_cve_label(cve) for cve in ordered) if ordered else "—"
+
+
+def _answer(point: dict | None) -> str:
+    if not point or not point.get("value"):
+        return "—"
+    return remediation_priority._decision_label(point)
+
+
+def _exposure_answer(risk: dict) -> str:
+    """SSVC exposure used for this CVE: Open unless the app is declared internal."""
+    if not risk:
+        return "—"
+    name = "Controlled" if risk.get("exposure_declared") == "internal" else "Open"
+    if risk.get("demo_setting"):
+        return f"{name}*"
+    return name
+
+
+def _impact_answer(risk: dict) -> str:
+    point = risk.get("human_impact") or {}
+    if not point.get("value"):
+        return "—"
+    return remediation_priority._impact_label(point, bool(risk.get("demo_setting")))
+
+
+def _answer_cells(match: dict) -> str:
+    """Exploitation, Automatable, System Exposure, and Human Impact, one line per CVE."""
+    cves = _cves_ordered(match)
+    if not cves:
+        return "— | — | — | —"
+    columns: list[list[str]] = [[], [], [], []]
+    for cve in cves:
+        risk = cve.get("risk") or {}
+        columns[0].append(_answer(risk.get("exploitation")))
+        columns[1].append(_answer(risk.get("automatable")))
+        columns[2].append(_exposure_answer(risk))
+        columns[3].append(_impact_answer(risk))
+    return " | ".join("<br>".join(column) for column in columns)
 
 
 def _app_cve_cell(matches: list[dict]) -> str:
@@ -148,14 +190,16 @@ def _app_section(number: int, repo: str, matches: list[dict]) -> list[str]:
         "<details>",
         f"<summary>{_count_label(_cve_count(matches))} · libraries</summary>",
         "",
-        "| Library | Now → Lightwell | CVEs | Decision |",
-        "|---------|-----------------|------|----------|",
+        "| Library | Now → Lightwell | CVEs | Exploitation | Automatable | "
+        "System Exposure | Human Impact | Decision |",
+        "|---------|-----------------|------|--------------|-------------|"
+        "-----------------|--------------|----------|",
     ]
     for match in shown:
         update = f"{match.get('fromVersion')} → {match.get('toVersion')}"
         lines.append(
             f"| {match.get('artifactId')} | {update} | {_cve_cell(match)} | "
-            f"{_badge(remediation_priority.match_priority(match))} |"
+            f"{_answer_cells(match)} | {_badge(remediation_priority.match_priority(match))} |"
         )
     if with_cves and without:
         extras = ", ".join(
@@ -201,7 +245,18 @@ def render_dashboard(apps: list[tuple[str, list[dict]]]) -> str:
             "",
         ]
     )
-    return "\n".join(lines).rstrip() + "\n"
+    page = "\n".join(lines)
+    notes = []
+    if any(mark in page for mark in ("Open*", "Controlled*", "Low*", "Medium*", "High*", "Very High*")):
+        notes.append(
+            "* Selected for this demo, in place of a CMDB record. "
+            "Applies to System Exposure and Human Impact."
+        )
+    if "†" in page:
+        notes.append("† The source record had no value. This is the cautious default.")
+    if notes:
+        page += "\n" + "\n\n".join(notes) + "\n"
+    return page.rstrip() + "\n"
 
 
 def _load_app(spec: str) -> tuple[str, list[dict]]:
